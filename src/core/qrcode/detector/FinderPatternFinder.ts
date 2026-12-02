@@ -191,7 +191,7 @@ export default class FinderPatternFinder {
      * @return true iff the proportions of the counts is close enough to the 1/1/3/1/1 ratios
      *         used by finder patterns to be considered a match
      */
-    protected static foundPatternCross(stateCount: Int32Array): boolean {
+    protected static foundPatternCross(stateCount: Int32Array, varianceFraction = 0.5): boolean {
         let totalModuleSize = 0;
         for (let i = 0; i < 5; i++) {
             const count = stateCount[i];
@@ -204,8 +204,7 @@ export default class FinderPatternFinder {
             return false;
         }
         const moduleSize: number /*float*/ = totalModuleSize / 7.0;
-        const maxVariance: number /*float*/ = moduleSize / 2.0;
-        // Allow less than 50% variance from 1-1-3-1-1 proportions
+        const maxVariance: number /*float*/ = moduleSize * varianceFraction;
         return Math.abs(moduleSize - stateCount[0]) < maxVariance &&
             Math.abs(moduleSize - stateCount[1]) < maxVariance &&
             Math.abs(3.0 * moduleSize - stateCount[2]) < 3 * maxVariance &&
@@ -223,90 +222,61 @@ export default class FinderPatternFinder {
      * "cross-cross-cross-checks" by scanning down diagonally through the center of the possible
      * finder pattern to see if the same proportion is detected.
      *
-     * @param startI row where a finder pattern was detected
+     * @param centerI row where a finder pattern was detected
      * @param centerJ center of the section that appears to cross a finder pattern
-     * @param maxCount maximum reasonable number of modules that should be
-     *  observed in any reading state, based on the results of the horizontal scan
-     * @param originalStateCountTotal The original state count total.
-     * @return true if proportions are withing expected limits
+     * @return true if proportions are within expected limits
      */
-    private crossCheckDiagonal(startI: number /*int*/, centerJ: number /*int*/, maxCount: number /*int*/, originalStateCountTotal: number /*int*/): boolean {
-        const stateCount: Int32Array = this.getCrossCheckStateCount();
-
-        // Start counting up, left from center finding black center mass
-        let i = 0;
+    private crossCheckDiagonal(centerI: number, centerJ: number): boolean {
+        const stateCount = this.getCrossCheckStateCount();
         const image = this.image;
-        while (startI >= i && centerJ >= i && image.get(centerJ - i, startI - i)) {
+
+        // Count the centre, white ring and outer border towards the top left.
+        let i = 0;
+        while (centerI >= i && centerJ >= i && image.get(centerJ - i, centerI - i)) {
             stateCount[2]++;
             i++;
         }
-
-        if (startI < i || centerJ < i) {
+        if (stateCount[2] === 0) {
             return false;
         }
-
-        // Continue up, left finding white space
-        while (startI >= i && centerJ >= i && !image.get(centerJ - i, startI - i) &&
-            stateCount[1] <= maxCount) {
+        while (centerI >= i && centerJ >= i && !image.get(centerJ - i, centerI - i)) {
             stateCount[1]++;
             i++;
         }
-
-        // If already too many modules in this state or ran off the edge:
-        if (startI < i || centerJ < i || stateCount[1] > maxCount) {
+        if (stateCount[1] === 0) {
             return false;
         }
-
-        // Continue up, left finding black border
-        while (startI >= i && centerJ >= i && image.get(centerJ - i, startI - i) &&
-            stateCount[0] <= maxCount) {
+        while (centerI >= i && centerJ >= i && image.get(centerJ - i, centerI - i)) {
             stateCount[0]++;
             i++;
         }
-        if (stateCount[0] > maxCount) {
+        if (stateCount[0] === 0) {
             return false;
         }
 
         const maxI = image.getHeight();
         const maxJ = image.getWidth();
 
-        // Now also count down, right from center
+        // Continue towards the bottom right without double-counting the centre pixel.
         i = 1;
-        while (startI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, startI + i)) {
+        while (centerI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, centerI + i)) {
             stateCount[2]++;
             i++;
         }
-
-        // Ran off the edge?
-        if (startI + i >= maxI || centerJ + i >= maxJ) {
-            return false;
-        }
-
-        while (startI + i < maxI && centerJ + i < maxJ && !image.get(centerJ + i, startI + i) &&
-            stateCount[3] < maxCount) {
+        while (centerI + i < maxI && centerJ + i < maxJ && !image.get(centerJ + i, centerI + i)) {
             stateCount[3]++;
             i++;
         }
-
-        if (startI + i >= maxI || centerJ + i >= maxJ || stateCount[3] >= maxCount) {
+        if (stateCount[3] === 0) {
             return false;
         }
-
-        while (startI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, startI + i) &&
-            stateCount[4] < maxCount) {
+        while (centerI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, centerI + i)) {
             stateCount[4]++;
             i++;
         }
 
-        if (stateCount[4] >= maxCount) {
-            return false;
-        }
-
-        // If we found a finder-pattern-like section, but its size is more than 100% different than
-        // the original, assume it's a false positive
-        const stateCountTotal = stateCount[0] + stateCount[1] + stateCount[2] + stateCount[3] + stateCount[4];
-        return Math.abs(stateCountTotal - originalStateCountTotal) < 2 * originalStateCountTotal &&
-            FinderPatternFinder.foundPatternCross(stateCount);
+        // A diagonal scan has more variation than a horizontal or vertical one.
+        return FinderPatternFinder.foundPatternCross(stateCount, 1 / 1.333);
     }
 
     /**
@@ -483,7 +453,7 @@ export default class FinderPatternFinder {
             // Re-cross check
             centerJ = this.crossCheckHorizontal(/*(int) */Math.floor(centerJ), /*(int) */Math.floor(centerI), stateCount[2], stateCountTotal);
             if (!isNaN(centerJ) &&
-                (!pureBarcode || this.crossCheckDiagonal(/*(int) */Math.floor(centerI), /*(int) */Math.floor(centerJ), stateCount[2], stateCountTotal))) {
+                this.crossCheckDiagonal(Math.floor(centerI), Math.floor(centerJ))) {
                 const estimatedModuleSize: number /*float*/ = stateCountTotal / 7.0;
                 let found: boolean = false;
                 const possibleCenters = this.possibleCenters;
