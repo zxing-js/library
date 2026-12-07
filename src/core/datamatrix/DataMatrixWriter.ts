@@ -22,7 +22,7 @@ export default class DataMatrixWriter implements Writer {
     height: number,
     hints: Map<EncodeHintType, unknown> = null
   ): BitMatrix {
-    if (contents.trim() === '') {
+    if (contents.length === 0) {
       throw new Error('Found empty contents');
     }
 
@@ -63,13 +63,10 @@ export default class DataMatrixWriter implements Writer {
     let encoded: string;
 
     const hasCompactionHint =
-      hints != null &&
-      hints.has(EncodeHintType.DATA_MATRIX_COMPACT) &&
-      Boolean(hints.get(EncodeHintType.DATA_MATRIX_COMPACT).toString());
+      String(hints?.get(EncodeHintType.DATA_MATRIX_COMPACT)).toLowerCase() === 'true';
     if (hasCompactionHint) {
       const hasGS1FormatHint =
-        hints.has(EncodeHintType.GS1_FORMAT) &&
-        Boolean(hints.get(EncodeHintType.GS1_FORMAT).toString());
+        String(hints?.get(EncodeHintType.GS1_FORMAT)).toLowerCase() === 'true';
 
       let charset: Charset = null;
       const hasEncodingHint = hints.has(EncodeHintType.CHARACTER_SET);
@@ -86,9 +83,7 @@ export default class DataMatrixWriter implements Writer {
       );
     } else {
       const hasForceC40Hint =
-        hints != null &&
-        hints.has(EncodeHintType.FORCE_C40) &&
-        Boolean(hints.get(EncodeHintType.FORCE_C40).toString());
+        String(hints?.get(EncodeHintType.FORCE_C40)).toLowerCase() === 'true';
       encoded = HighLevelEncoder.encodeHighLevel(
         contents,
         shape,
