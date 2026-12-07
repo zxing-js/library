@@ -14,19 +14,14 @@ export class EncoderContext {
   private skipAtEnd: number = 0;
 
   constructor(private readonly msg: string) {
-    // From this point on Strings are not Unicode anymore!
-    const msgBinary = msg.split('').map(c => c.charCodeAt(0));
-    const sb = new StringBuilder();
-    for (let i = 0, c = msgBinary.length; i < c; i++) {
-      const ch = String.fromCharCode(msgBinary[i] & 0xff);
-      if (ch === '?' && msg.charAt(i) !== '?') {
+    // Latin-1 code units already match their encoded byte values.
+    for (let i = 0; i < msg.length; i++) {
+      if (msg.charCodeAt(i) > 0xff) {
         throw new Error(
           'Message contains characters outside ISO-8859-1 encoding.'
         );
       }
-      sb.append(ch);
     }
-    this.msg = sb.toString(); // Not Unicode here!
     this.shape = SymbolShapeHint.FORCE_NONE;
     this.codewords = new StringBuilder();
     this.newEncoding = -1;
