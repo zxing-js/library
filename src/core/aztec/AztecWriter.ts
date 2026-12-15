@@ -91,9 +91,10 @@ export default /*public final*/ class AztecWriter implements Writer {
     let outputWidth: int = Math.max(width, inputWidth);
     let outputHeight: int = Math.max(height, inputHeight);
 
-    let multiple: int = Math.min(outputWidth / inputWidth, outputHeight / inputHeight);
-    let leftPadding: int = (outputWidth - (inputWidth * multiple)) / 2;
-    let topPadding: int = (outputHeight - (inputHeight * multiple)) / 2;
+    // Integer division, as in Java: a fractional module size or padding makes setRegion() throw.
+    let multiple: int = Math.floor(Math.min(outputWidth / inputWidth, outputHeight / inputHeight));
+    let leftPadding: int = Math.floor((outputWidth - (inputWidth * multiple)) / 2);
+    let topPadding: int = Math.floor((outputHeight - (inputHeight * multiple)) / 2);
 
     let output: BitMatrix = new BitMatrix(outputWidth, outputHeight);
 

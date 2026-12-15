@@ -3,13 +3,12 @@ import BitMatrix from '../common/BitMatrix';
 import Dimension from '../Dimension';
 import EncodeHintType from '../EncodeHintType';
 import ByteMatrix from '../qrcode/encoder/ByteMatrix';
-import Charset from '../util/Charset';
+import UnsupportedOperationException from '../UnsupportedOperationException';
 import Writer from '../Writer';
 import {
   DefaultPlacement,
   ErrorCorrection,
   HighLevelEncoder,
-  MinimalEncoder,
   SymbolInfo,
 } from './encoder';
 import { SymbolShapeHint } from './encoder/constants';
@@ -60,43 +59,22 @@ export default class DataMatrixWriter implements Writer {
     }
 
     // 1. step: Data encodation
-    let encoded: string;
-
-    const hasCompactionHint =
-      hints != null &&
-      hints.has(EncodeHintType.DATA_MATRIX_COMPACT) &&
-      Boolean(hints.get(EncodeHintType.DATA_MATRIX_COMPACT).toString());
-    if (hasCompactionHint) {
-      const hasGS1FormatHint =
-        hints.has(EncodeHintType.GS1_FORMAT) &&
-        Boolean(hints.get(EncodeHintType.GS1_FORMAT).toString());
-
-      let charset: Charset = null;
-      const hasEncodingHint = hints.has(EncodeHintType.CHARACTER_SET);
-      if (hasEncodingHint) {
-        charset = Charset.forName(
-          hints.get(EncodeHintType.CHARACTER_SET).toString()
-        );
-      }
-      encoded = MinimalEncoder.encodeHighLevel(
-        contents,
-        charset,
-        hasGS1FormatHint ? 0x1d : -1,
-        shape
-      );
-    } else {
-      const hasForceC40Hint =
-        hints != null &&
-        hints.has(EncodeHintType.FORCE_C40) &&
-        Boolean(hints.get(EncodeHintType.FORCE_C40).toString());
-      encoded = HighLevelEncoder.encodeHighLevel(
-        contents,
-        shape,
-        minSize,
-        maxSize,
-        hasForceC40Hint
+    if (DataMatrixWriter.isHintTrue(hints, EncodeHintType.DATA_MATRIX_COMPACT)) {
+      // Java encodes this with MinimalEncoder (using CHARACTER_SET and GS1_FORMAT), but the
+      // port of MinimalEncoder is not finished and fails on every input: for one, ECIEncoderSet
+      // asks for the charset 'IBM437', which CharacterSetECI names 'Cp437'. Say so plainly
+      // rather than throw FormatException('incorect value').
+      throw new UnsupportedOperationException(
+        'EncodeHintType.DATA_MATRIX_COMPACT is not supported yet'
       );
     }
+    const encoded: string = HighLevelEncoder.encodeHighLevel(
+      contents,
+      shape,
+      minSize,
+      maxSize,
+      DataMatrixWriter.isHintTrue(hints, EncodeHintType.FORCE_C40)
+    );
 
     const symbolInfo = SymbolInfo.lookup(
       encoded.length,
@@ -119,6 +97,14 @@ export default class DataMatrixWriter implements Writer {
 
     // 4. step: low-level encoding
     return this.encodeLowLevel(placement, symbolInfo, width, height);
+  }
+
+  /**
+   * Reads a boolean hint the way Java's Boolean.parseBoolean(value.toString()) does: true only
+   * for true or the text "true" in any case. (Boolean(value.toString()) is true for "false".)
+   */
+  private static isHintTrue(hints: Map<EncodeHintType, unknown>, hint: EncodeHintType): boolean {
+    return hints != null && hints.has(hint) && String(hints.get(hint)).toLowerCase() === 'true';
   }
 
   /**

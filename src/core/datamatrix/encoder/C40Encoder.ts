@@ -30,11 +30,10 @@ export class C40Encoder implements Encoder {
       }
     }
     if (backtrackBufferLength !== buffer.length()) {
-      const unwritten = Math.floor((buffer.length() / 3) * 2);
+      // Integer division first, as in Java: two codewords per complete triplet.
+      const unwritten = Math.floor(buffer.length() / 3) * 2;
 
-      const curCodewordCount = Math.floor(
-        context.getCodewordCount() + unwritten + 1
-      ); // +1 for the latch to C40
+      const curCodewordCount = context.getCodewordCount() + unwritten + 1; // +1 for the latch to C40
       context.updateSymbolInfo(curCodewordCount);
       const available =
         context.getSymbolInfo().getDataCapacity() - curCodewordCount;
@@ -43,13 +42,18 @@ export class C40Encoder implements Encoder {
         (rest === 2 && available !== 2) ||
         (rest === 1 && (lastCharSize > 3 || available !== 1))
       ) {
-        // buffer.setLength(backtrackBufferLength);
+        // Drop the backtracked values too, or they are written in C40 and then again in ASCII.
+        buffer.setLength(backtrackBufferLength);
         context.pos = backtrackStartPosition;
       }
     }
-    if (buffer.length() > 0) {
-      context.writeCodeword(LATCH_TO_C40);
+    if (buffer.length() === 0) {
+      // Every character was backtracked, so C40 was never latched: stay in ASCII. (Java goes on
+      // to handleEOD(), which writes an unlatch codeword that no reader accepts in ASCII mode.)
+      context.signalEncoderChange(ASCII_ENCODATION);
+      return;
     }
+    context.writeCodeword(LATCH_TO_C40);
 
     this.handleEOD(context, buffer);
   }
@@ -156,7 +160,7 @@ export class C40Encoder implements Encoder {
    * @param buffer  the buffer with the remaining encoded characters
    */
   handleEOD(context: EncoderContext, buffer: StringBuilder): void {
-    const unwritten = Math.floor((buffer.length() / 3) * 2);
+    const unwritten = Math.floor(buffer.length() / 3) * 2;
     const rest = buffer.length() % 3;
 
     const curCodewordCount = context.getCodewordCount() + unwritten;

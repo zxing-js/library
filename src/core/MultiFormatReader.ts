@@ -27,6 +27,8 @@ import MultiFormatOneDReader from './oned/MultiFormatOneDReader';
 import DataMatrixReader from './datamatrix/DataMatrixReader';
 import MaxiCodeReader from './maxicode/MaxiCodeReader';
 import NotFoundException from './NotFoundException';
+import FormatException from './FormatException';
+import ChecksumException from './ChecksumException';
 import PDF417Reader from './pdf417/PDF417Reader';
 import ReaderException from './ReaderException';
 
@@ -72,9 +74,11 @@ export default class MultiFormatReader implements Reader {
      */
     /*@Override*/
     public decode(image: BinaryBitmap, hints?: Map<DecodeHintType, any>): Result {
-        if (this.hints !== hints) {
-            this.setHints(hints);
-        }
+        // Always rebuild from the given hints, as documented above: skipping this when
+        // `hints` is the same reference left a fresh reader without readers when called
+        // with no hints (TypeError), and ignored hints changed in place. Callers that
+        // want to keep state use setHints() + decodeWithState().
+        this.setHints(hints);
         return this.decodeInternal(image);
     }
 
@@ -195,7 +199,9 @@ export default class MultiFormatReader implements Reader {
             try {
                 return reader.decode(image, this.hints);
             } catch (ex) {
-                if (ex instanceof ReaderException) {
+                // In this port NotFound/Format/ChecksumException do not extend ReaderException.
+                if (ex instanceof ReaderException || ex instanceof NotFoundException ||
+                    ex instanceof FormatException || ex instanceof ChecksumException) {
                     continue;
                 }
 
