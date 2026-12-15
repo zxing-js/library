@@ -413,9 +413,16 @@ export class BrowserCodeReader {
     stream: MediaStream,
     videoSource: string | HTMLVideoElement
   ): Promise<HTMLVideoElement> {
-    const videoElement = this.prepareVideoElement(videoSource);
-
-    this.addVideoSource(videoElement, stream);
+    let videoElement: HTMLVideoElement;
+    try {
+      videoElement = this.prepareVideoElement(videoSource);
+      this.addVideoSource(videoElement, stream);
+    } catch (e) {
+      // The stream is not tracked yet, so reset() could never stop it: without this
+      // the camera (and its indicator) would stay on until the page is closed.
+      stream.getTracks().forEach(t => t.stop());
+      throw e;
+    }
 
     this.videoElement = videoElement;
     this.stream = stream;
@@ -449,10 +456,11 @@ export class BrowserCodeReader {
   ): void {
     this.videoEndedListener = () => this.stopStreams();
     this.videoCanPlayListener = () => this.tryPlayVideo(element);
+    this.videoPlayingEventListener = callbackFn;
 
     element.addEventListener('ended', this.videoEndedListener);
     element.addEventListener('canplay', this.videoCanPlayListener);
-    element.addEventListener('playing', callbackFn);
+    element.addEventListener('playing', this.videoPlayingEventListener);
 
     // if canplay was already fired, we won't know when to play, so just give it a try
     this.tryPlayVideo(element);
@@ -1115,7 +1123,9 @@ export class BrowserCodeReader {
    */
   protected stopStreams(): void {
     if (this.stream) {
-      this.stream.getVideoTracks().forEach(t => t.stop());
+      // All tracks, not only video: constraints passed to decodeFromConstraints()
+      // may also have opened the microphone.
+      this.stream.getTracks().forEach(t => t.stop());
       this.stream = undefined;
     }
     if (this._stopAsyncDecode === false) {
@@ -1152,6 +1162,7 @@ export class BrowserCodeReader {
 
     if (typeof this.videoEndedListener !== 'undefined') {
       this.videoElement.removeEventListener('ended', this.videoEndedListener);
+      this.videoEndedListener = undefined;
     }
 
     if (typeof this.videoPlayingEventListener !== 'undefined') {
@@ -1159,13 +1170,15 @@ export class BrowserCodeReader {
         'playing',
         this.videoPlayingEventListener
       );
+      this.videoPlayingEventListener = undefined;
     }
 
     if (typeof this.videoCanPlayListener !== 'undefined') {
       this.videoElement.removeEventListener(
-        'loadedmetadata',
+        'canplay',
         this.videoCanPlayListener
       );
+      this.videoCanPlayListener = undefined;
     }
 
     // then forgets about that element 😢
@@ -1188,7 +1201,7 @@ export class BrowserCodeReader {
 
     // then forget about that element 😢
 
-    this.imageElement.src = undefined;
+    // Assigning undefined would set src to the string "undefined" and request it.
     this.imageElement.removeAttribute('src');
     this.imageElement = undefined;
   }
