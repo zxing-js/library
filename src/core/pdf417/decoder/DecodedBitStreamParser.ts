@@ -279,7 +279,9 @@ export default /*final*/ class DecodedBitStreamParser {
     resultMetadata.setFileId(fileId.toString());
 
     let optionalFieldsStart: int = -1;
-    if (codewords[codeIndex] === DecodedBitStreamParser.BEGIN_MACRO_PDF417_OPTIONAL_FIELD) {
+    // Only data codewords count: codewords[codeIndex] past codewords[0] is error correction.
+    if (codeIndex < codewords[0] &&
+        codewords[codeIndex] === DecodedBitStreamParser.BEGIN_MACRO_PDF417_OPTIONAL_FIELD) {
       optionalFieldsStart = codeIndex + 1;
     }
 
@@ -287,6 +289,10 @@ export default /*final*/ class DecodedBitStreamParser {
       switch (codewords[codeIndex]) {
         case DecodedBitStreamParser.BEGIN_MACRO_PDF417_OPTIONAL_FIELD:
           codeIndex++;
+          if (codeIndex >= codewords[0]) {
+            // The field designator would be an error-correction codeword.
+            throw FormatException.getFormatInstance();
+          }
           switch (codewords[codeIndex]) {
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_NAME:
               let fileName: StringBuilder = new StringBuilder();

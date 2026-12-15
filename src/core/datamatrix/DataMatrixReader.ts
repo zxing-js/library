@@ -116,8 +116,9 @@ export default class DataMatrixReader implements Reader {
     let left = leftTopBlack[0];
     const right = rightBottomBlack[0];
 
-    const matrixWidth = (right - left + 1) / moduleSize;
-    const matrixHeight = (bottom - top + 1) / moduleSize;
+    // Integer division, as in the Java original: a fraction would reach new BitMatrix().
+    const matrixWidth = Math.floor((right - left + 1) / moduleSize);
+    const matrixHeight = Math.floor((bottom - top + 1) / moduleSize);
     if (matrixWidth <= 0 || matrixHeight <= 0) {
       throw new NotFoundException();
     }

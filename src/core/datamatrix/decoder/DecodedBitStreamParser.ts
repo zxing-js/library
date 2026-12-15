@@ -480,6 +480,10 @@ export default class DecodedBitStreamParser {
     } else if (d1 < 250) {
       count = d1;
     } else {
+      // A two-byte length: the second byte must be there.
+      if (bits.available() < 8) {
+        throw new FormatException();
+      }
       count = 250 * (d1 - 249) + this.unrandomize255State(bits.readBits(8), codewordPosition++);
     }
 
