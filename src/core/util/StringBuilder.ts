@@ -57,6 +57,19 @@ export default class StringBuilder {
   }
 
   /**
+   * Shortens the text to `newLength` characters, or pads it with NUL characters, as Java's
+   * StringBuilder.setLength() does.
+   */
+  public setLength(newLength: int): void {
+    if (newLength < 0) {
+      throw new RangeError('newLength must not be negative: ' + newLength);
+    }
+    this.value = newLength <= this.value.length
+      ? this.value.substring(0, newLength)
+      : this.value + '\0'.repeat(newLength - this.value.length);
+  }
+
+  /**
    * @note helper method for RSS Expanded
    */
   public setLengthToZero(): void {
