@@ -59,13 +59,56 @@ export default class StringEncoding {
       return this.customEncoder(s, encodingName);
     }
 
-    // Increases browser support.
-    if (typeof TextEncoder === 'undefined') {
-      return this.encodeFallback(s);
+    // TextEncoder only encodes to UTF-8 (encoding.spec.whatwg.org).
+    if (/^utf-?8$/i.test(encodingName)) {
+      // Increases browser support.
+      if (typeof TextEncoder === 'undefined') {
+        return this.encodeFallback(s);
+      }
+      return new TextEncoder().encode(s);
     }
 
-    // TextEncoder only encodes to UTF8 by default as specified by encoding.spec.whatwg.org
-    return new TextEncoder().encode(s);
+    // Every other charset is written one byte per character, up to the highest code point
+    // whose byte is the code point itself. Anything above it would need a lookup table:
+    // refuse it rather than write UTF-8 bytes under another charset's name, which every
+    // reader decodes wrongly.
+    const limit = this.directByteLimit(encodingName);
+    const bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c > limit) {
+        const codePoint = 'U+' + c.toString(16).toUpperCase().padStart(4, '0');
+        throw new UnsupportedOperationException(
+          `Cannot encode ${codePoint} (position ${i}) as ${encodingName} without ` +
+          'StringEncoding.customEncoder: only UTF-8 and ISO-8859-1 are built in');
+      }
+      bytes[i] = c;
+    }
+    return bytes;
+  }
+
+  /**
+   * Returns the highest code point that `encodingName` stores as a single byte equal to the
+   * code point: 0xFF for ISO-8859-1, -1 for UTF-16 and UTF-32 (no character qualifies), and
+   * 0x7F for every other charset, which all keep ASCII as is.
+   */
+  private static directByteLimit(encodingName: string): number {
+    if (/^(utf-?(16|32)|ucs-?2|unicodebig)/i.test(encodingName)) {
+      return -1;
+    }
+    let characterSet: CharacterSetECI;
+    try {
+      characterSet = CharacterSetECI.getCharacterSetECIByName(encodingName);
+    } catch (e) {
+      return 0x7F;
+    }
+    if (characterSet.equals(CharacterSetECI.ISO8859_1)) {
+      return 0xFF;
+    }
+    if (characterSet.equals(CharacterSetECI.UnicodeBigUnmarked)) {
+      return -1;
+    }
+    return 0x7F;
   }
 
   private static isBrowser(): boolean {
@@ -138,14 +181,15 @@ export default class StringEncoding {
    */
   private static encodeFallback(s: string): Uint8Array {
 
-    const encodedURIstring = btoa(unescape(encodeURIComponent(s)));
-    const charList = encodedURIstring.split('');
-    const uintArray = [];
+    // unescape(encodeURIComponent(s)) holds one character per UTF-8 byte. (It used to be
+    // passed through btoa(), which returned the Base64 text of the bytes instead.)
+    const binary = unescape(encodeURIComponent(s));
+    const bytes = new Uint8Array(binary.length);
 
-    for (let i = 0; i < charList.length; i++) {
-      uintArray.push(charList[i].charCodeAt(0));
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
     }
 
-    return new Uint8Array(uintArray);
+    return bytes;
   }
 }
