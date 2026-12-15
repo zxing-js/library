@@ -27,9 +27,17 @@ export class HTMLCanvasElementLuminanceSource extends LuminanceSource {
     private static toGrayscaleBuffer(imageBuffer: Uint8ClampedArray, width: number, height: number, doAutoInvert: boolean = false, reuseBuffer?: Uint8ClampedArray): Uint8ClampedArray {
       const size = width * height;
       const grayscaleBuffer = (reuseBuffer && reuseBuffer.length >= size) ? reuseBuffer : new Uint8ClampedArray(size);
-      HTMLCanvasElementLuminanceSource.FRAME_INDEX = !HTMLCanvasElementLuminanceSource.FRAME_INDEX;
-      // XOR mask: 0xFF inverts each byte, 0 is identity
-      const invertMask = (!HTMLCanvasElementLuminanceSource.FRAME_INDEX && doAutoInvert) ? 0xFF : 0;
+      // XOR mask: 0xFF inverts each byte, 0 is identity.
+      // Only auto-invert sources (video frames) advance the frame parity. Sources built
+      // without auto-invert (still images, and the GlobalHistogramBinarizer retry that
+      // BrowserCodeReader.decode() makes after every miss) must not touch it: if they
+      // did, each missed video frame would flip the parity twice and every frame would
+      // be inverted, so normal (dark-on-light) codes would never reach HybridBinarizer.
+      let invertMask = 0;
+      if (doAutoInvert) {
+        HTMLCanvasElementLuminanceSource.FRAME_INDEX = !HTMLCanvasElementLuminanceSource.FRAME_INDEX;
+        invertMask = HTMLCanvasElementLuminanceSource.FRAME_INDEX ? 0 : 0xFF;
+      }
       for (let i = 0, j = 0, length = imageBuffer.length; i < length; i += 4, j++) {
         let gray;
         const alpha = imageBuffer[i + 3];
