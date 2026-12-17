@@ -18,8 +18,6 @@
 
 // import com.google.zxing.FormatException;
 import FormatException from '../../FormatException';
-// import com.google.zxing.common.CharacterSetECI;
-import CharacterSetECI from '../../common/CharacterSetECI';
 // import com.google.zxing.common.DecoderResult;
 import DecoderResult from '../../common/DecoderResult';
 // import com.google.zxing.pdf417.PDF417ResultMetadata;
@@ -32,11 +30,10 @@ import PDF417ResultMetadata from '../PDF417ResultMetadata';
 // import java.util.Arrays;
 import Arrays from '../../util/Arrays';
 
-import StringBuilder from '../../util/StringBuilder';
+import ECIStringBuilder from '../../common/ECIStringBuilder';
 import Integer from '../../util/Integer';
 import Long from '../../util/Long';
 import ByteArrayOutputStream from '../../util/ByteArrayOutputStream';
-import StringEncoding from '../../util/StringEncoding';
 
 import { int } from '../../../customTypings';
 
@@ -176,18 +173,7 @@ export default /*final*/ class DecodedBitStreamParser {
    * @throws FormatException
    */
   static decode(codewords: Int32Array, ecLevel: string): DecoderResult {
-    // pass encoding to result (will be used for decode symbols in byte mode)
-    let result: StringBuilder = new StringBuilder('');
-    // let encoding: Charset = StandardCharsets.ISO_8859_1;
-    let encoding = CharacterSetECI.ISO8859_1;
-    /**
-     * @note the next command is specific from this TypeScript library
-     * because TS can't properly cast some values to char and
-     * convert it to string later correctly due to encoding
-     * differences from Java version. As reported here:
-     * https://github.com/zxing-js/library/pull/264/files#r382831593
-     */
-    result.enableDecoding(encoding);
+    let result: ECIStringBuilder = new ECIStringBuilder();
     // Get compaction mode
     let codeIndex: int = 1;
     let code: int = codewords[codeIndex++];
@@ -199,7 +185,7 @@ export default /*final*/ class DecodedBitStreamParser {
           break;
         case DecodedBitStreamParser.BYTE_COMPACTION_MODE_LATCH:
         case DecodedBitStreamParser.BYTE_COMPACTION_MODE_LATCH_6:
-          codeIndex = DecodedBitStreamParser.byteCompaction(code, codewords, encoding, codeIndex, result);
+          codeIndex = DecodedBitStreamParser.byteCompaction(code, codewords, codeIndex, result);
           break;
         case DecodedBitStreamParser.MODE_SHIFT_TO_BYTE_COMPACTION_MODE:
           result.append(/*(char)*/ codewords[codeIndex++]);
@@ -208,9 +194,7 @@ export default /*final*/ class DecodedBitStreamParser {
           codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex, result);
           break;
         case DecodedBitStreamParser.ECI_CHARSET:
-          let charsetECI: CharacterSetECI =
-            CharacterSetECI.getCharacterSetECIByValue(codewords[codeIndex++]);
-          // encoding = Charset.forName(charsetECI.getName());
+          result.appendECI(codewords[codeIndex++]);
           break;
         case DecodedBitStreamParser.ECI_GENERAL_PURPOSE:
           // Can't do anything with generic ECI; skip its 2 characters
@@ -274,7 +258,7 @@ export default /*final*/ class DecodedBitStreamParser {
     resultMetadata.setSegmentIndex(Integer.parseInt(DecodedBitStreamParser.decodeBase900toBase10(segmentIndexArray,
       DecodedBitStreamParser.NUMBER_OF_SEQUENCE_CODEWORDS)));
 
-    let fileId: StringBuilder = new StringBuilder();
+    let fileId: ECIStringBuilder = new ECIStringBuilder();
     codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex, fileId);
     resultMetadata.setFileId(fileId.toString());
 
@@ -289,37 +273,37 @@ export default /*final*/ class DecodedBitStreamParser {
           codeIndex++;
           switch (codewords[codeIndex]) {
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_NAME:
-              let fileName: StringBuilder = new StringBuilder();
+              let fileName: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, fileName);
               resultMetadata.setFileName(fileName.toString());
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SENDER:
-              let sender: StringBuilder = new StringBuilder();
+              let sender: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, sender);
               resultMetadata.setSender(sender.toString());
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_ADDRESSEE:
-              let addressee: StringBuilder = new StringBuilder();
+              let addressee: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, addressee);
               resultMetadata.setAddressee(addressee.toString());
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SEGMENT_COUNT:
-              let segmentCount: StringBuilder = new StringBuilder();
+              let segmentCount: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, segmentCount);
               resultMetadata.setSegmentCount(Integer.parseInt(segmentCount.toString()));
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_TIME_STAMP:
-              let timestamp: StringBuilder = new StringBuilder();
+              let timestamp: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, timestamp);
               resultMetadata.setTimestamp(Long.parseLong(timestamp.toString()));
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_CHECKSUM:
-              let checksum: StringBuilder = new StringBuilder();
+              let checksum: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, checksum);
               resultMetadata.setChecksum(Integer.parseInt(checksum.toString()));
               break;
             case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_SIZE:
-              let fileSize: StringBuilder = new StringBuilder();
+              let fileSize: ECIStringBuilder = new ECIStringBuilder();
               codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, fileSize);
               resultMetadata.setFileSize(Long.parseLong(fileSize.toString()));
               break;
@@ -359,7 +343,7 @@ export default /*final*/ class DecodedBitStreamParser {
    * @param result    The decoded data is appended to the result.
    * @return The next index into the codeword array.
    */
-  private static textCompaction(codewords: Int32Array, codeIndex: int, result: StringBuilder): int {
+  private static textCompaction(codewords: Int32Array, codeIndex: int, result: ECIStringBuilder): int {
     // 2 character per codeword
     let textCompactionData: Int32Array = new Int32Array((codewords[0] - codeIndex) * 2);
     // Used to hold the byte compaction value if there is a mode shift
@@ -426,7 +410,7 @@ export default /*final*/ class DecodedBitStreamParser {
   private static decodeTextCompaction(textCompactionData: Int32Array,
     byteCompactionData: Int32Array,
     length: int,
-    result: StringBuilder): void {
+    result: ECIStringBuilder): void {
     // Beginning from an initial state of the Alpha sub-mode
     // The default compaction mode for PDF417 in effect at the start of each symbol shall always be Text
     // Compaction mode Alpha sub-mode (alphabetic: uppercase). A latch codeword from another mode to the Text
@@ -617,9 +601,8 @@ export default /*final*/ class DecodedBitStreamParser {
    */
   private static /*int*/ byteCompaction(mode: int,
     codewords: Int32Array,
-    encoding: /*Charset*/ CharacterSetECI,
     codeIndex: int,
-    result: StringBuilder) {
+    result: ECIStringBuilder) {
     let decodedBytes: ByteArrayOutputStream = new ByteArrayOutputStream();
     let count: int = 0;
     let value: /*long*/ number = 0;
@@ -720,7 +703,7 @@ export default /*final*/ class DecodedBitStreamParser {
         }
         break;
     }
-    result.append(StringEncoding.decode(decodedBytes.toByteArray(), encoding));
+    result.appendBytes(decodedBytes.toByteArray());
     return codeIndex;
   }
 
@@ -734,7 +717,7 @@ export default /*final*/ class DecodedBitStreamParser {
    *
    * @throws FormatException
    */
-  private static numericCompaction(codewords: Int32Array, codeIndex: number /*int*/, result: StringBuilder): int {
+  private static numericCompaction(codewords: Int32Array, codeIndex: number /*int*/, result: ECIStringBuilder): int {
     let count: int = 0;
     let end: boolean = false;
 

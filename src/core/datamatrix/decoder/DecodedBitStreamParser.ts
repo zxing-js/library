@@ -1,11 +1,9 @@
+import ECIStringBuilder from '../../common/ECIStringBuilder';
 import DecoderResult from '../../common/DecoderResult';
 import BitSource from '../../common/BitSource';
 import StringBuilder from '../../util/StringBuilder';
 
-import StringEncoding from '../../util/StringEncoding';
-import StringUtils from '../../common/StringUtils';
 import FormatException from '../../FormatException';
-import IllegalStateException from '../../IllegalStateException';
 
 /*
  * Copyright 2008 ZXing authors
@@ -30,7 +28,8 @@ enum Mode {
   TEXT_ENCODE,
   ANSIX12_ENCODE,
   EDIFACT_ENCODE,
-  BASE256_ENCODE
+  BASE256_ENCODE,
+  ECI_ENCODE
 }
 
 /**
@@ -79,7 +78,7 @@ export default class DecodedBitStreamParser {
 
   static decode(bytes:  Uint8Array): DecoderResult {
     const bits = new BitSource(bytes);
-    const result = new StringBuilder();
+    const result = new ECIStringBuilder();
     const resultTrailer = new StringBuilder();
     const byteSegments = new Array<Uint8Array>();
     let mode = Mode.ASCII_ENCODE;
@@ -103,6 +102,9 @@ export default class DecodedBitStreamParser {
           case Mode.BASE256_ENCODE:
             this.decodeBase256Segment(bits, result, byteSegments);
             break;
+          case Mode.ECI_ENCODE:
+            this.decodeECISegment(bits, result);
+            break;
           default:
             throw new FormatException();
         }
@@ -110,7 +112,7 @@ export default class DecodedBitStreamParser {
       }
     } while (mode !== Mode.PAD_ENCODE && bits.available() > 0);
     if (resultTrailer.length() > 0) {
-      result.append(resultTrailer.toString());
+      result.appendCharacters(resultTrailer.toString());
     }
     return new DecoderResult(bytes, result.toString(), byteSegments.length === 0 ? null : byteSegments, null);
   }
@@ -119,7 +121,7 @@ export default class DecodedBitStreamParser {
    * See ISO 16022:2006, 5.2.3 and Annex C, Table C.2
    */
   private static decodeAsciiSegment(bits: BitSource,
-                                         result: StringBuilder,
+                                         result: ECIStringBuilder,
                                          resultTrailer: StringBuilder): Mode {
     let upperShift = false;
     do {
@@ -173,10 +175,7 @@ export default class DecodedBitStreamParser {
           case 240: // Latch to EDIFACT encodation
             return Mode.EDIFACT_ENCODE;
           case 241: // ECI Character
-            // TODO(bbrown): I think we need to support ECI
-            // throw ReaderException.getInstance();
-            // Ignore this symbol for now
-            break;
+            return Mode.ECI_ENCODE;
           default:
             // Not to be used in ASCII encodation
             // but work around encoders that end with 254, latch back to ASCII
@@ -193,7 +192,7 @@ export default class DecodedBitStreamParser {
   /**
    * See ISO 16022:2006, 5.2.5 and Annex C, Table C.1
    */
-  private static decodeC40Segment(bits: BitSource, result: StringBuilder): void {
+  private static decodeC40Segment(bits: BitSource, result: ECIStringBuilder): void {
     // Three C40 values are encoded in a 16-bit value as
     // (1600 * C1) + (40 * C2) + C3 + 1
     // TODO(bbrown): The Upper Shift with C40 doesn't work in the 4 value scenario all the time
@@ -282,7 +281,7 @@ export default class DecodedBitStreamParser {
   /**
    * See ISO 16022:2006, 5.2.6 and Annex C, Table C.2
    */
-  private static decodeTextSegment(bits: BitSource, result: StringBuilder): void {
+  private static decodeTextSegment(bits: BitSource, result: ECIStringBuilder): void {
     // Three Text values are encoded in a 16-bit value as
     // (1600 * C1) + (40 * C2) + C3 + 1
     // TODO(bbrown): The Upper Shift with Text doesn't work in the 4 value scenario all the time
@@ -378,7 +377,7 @@ export default class DecodedBitStreamParser {
    * See ISO 16022:2006, 5.2.7
    */
   private static decodeAnsiX12Segment(bits: BitSource,
-                                           result: StringBuilder): void {
+                                           result: ECIStringBuilder): void {
     // Three ANSI X12 values are encoded in a 16-bit value as
     // (1600 * C1) + (40 * C2) + C3 + 1
 
@@ -437,7 +436,7 @@ export default class DecodedBitStreamParser {
   /**
    * See ISO 16022:2006, 5.2.8 and Annex C Table C.3
    */
-  private static decodeEdifactSegment(bits: BitSource, result: StringBuilder): void {
+  private static decodeEdifactSegment(bits: BitSource, result: ECIStringBuilder): void {
     do {
       // If there is only two or less bytes left then it will be encoded as ASCII
       if (bits.available() <= 16) {
@@ -469,7 +468,7 @@ export default class DecodedBitStreamParser {
    * See ISO 16022:2006, 5.2.9 and Annex B, B.2
    */
   private static decodeBase256Segment(bits: BitSource,
-                                           result: StringBuilder,
+                                           result: ECIStringBuilder,
                                            byteSegments: Uint8Array[]): void {
     // Figure out how long the Base 256 Segment is.
     let codewordPosition = 1 + bits.getByteOffset(); // position is 1-indexed
@@ -498,10 +497,19 @@ export default class DecodedBitStreamParser {
       bytes[i] = this.unrandomize255State(bits.readBits(8), codewordPosition++);
     }
     byteSegments.push(bytes);
-    try {
-      result.append(StringEncoding.decode(bytes, StringUtils.ISO88591));
-    } catch (uee) {
-      throw new IllegalStateException('Platform does not support required encoding: ' + uee.message);
+    result.appendBytes(bytes);
+  }
+
+  /**
+   * See ISO 16022:2007, 5.4.1
+   */
+  private static decodeECISegment(bits: BitSource, result: ECIStringBuilder): void {
+    if (bits.available() < 8) {
+      throw new FormatException();
+    }
+    const c1: number /*int*/ = bits.readBits(8);
+    if (c1 <= 127) {
+      result.appendECI(c1 - 1);
     }
   }
 

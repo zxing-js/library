@@ -26,4 +26,11 @@ describe('QRCodeDecodedBitStreamParser', () => {
         assert.strictEqual(decodedString, '00019899');
     });
 
+    it('testECIUTF8', () => {
+        // ECI 26 followed by a Base 256 segment containing UTF-8 bytes for "été".
+        const bytes = Uint8Array.from([241, 27, 231, 92, 175, 43, 140, 112, 236]);
+        const decodedString = DataMatrixDecodedBitStreamParser.decode(bytes).getText();
+        assert.strictEqual(decodedString, 'été');
+    });
+
 });

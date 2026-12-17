@@ -22,7 +22,9 @@ import GenericGF from '../../common/reedsolomon/GenericGF';
 import ReedSolomonDecoder from '../../common/reedsolomon/ReedSolomonDecoder';
 import IllegalStateException from '../../IllegalStateException';
 import FormatException from '../../FormatException';
-import StringUtils from '../../common/StringUtils';
+import CharacterSetECI from '../../common/CharacterSetECI';
+import ByteArrayOutputStream from '../../util/ByteArrayOutputStream';
+import StringEncoding from '../../util/StringEncoding';
 import Integer from '../../util/Integer';
 import { int } from '../../../customTypings';
 
@@ -62,7 +64,7 @@ export default class Decoder {
     ];
 
     private static PUNCT_TABLE: string[] = [
-        '', '\r', '\r\n', '. ', ', ', ': ', '!', '"', '#', '$', '%', '&', '\'', '(', ')',
+        'FLG(n)', '\r', '\r\n', '. ', ', ', ': ', '!', '"', '#', '$', '%', '&', '\'', '(', ')',
         '*', '+', ',', '-', '.', '/', ':', ';', '<', '=', '>', '?', '[', ']', '{', '}', 'CTRL_UL'
     ];
 
@@ -99,6 +101,8 @@ export default class Decoder {
         let latchTable = Table.UPPER; // table most recently latched to
         let shiftTable = Table.UPPER; // table to use for the next read
         let result: string = '';
+        let decodedBytes: ByteArrayOutputStream = new ByteArrayOutputStream();
+        let encoding = CharacterSetECI.ISO8859_1;
         let index = 0;
         while (index < endIndex) {
             if (shiftTable === Table.BINARY) {
@@ -120,7 +124,7 @@ export default class Decoder {
                         break;
                     }
                     const code: int = Decoder.readCode(correctedBits, index, 8);
-                    result += /*(char)*/ StringUtils.castAsNonUtf8Char(code);
+                    decodedBytes.write(code);
                     index += 8;
                 }
                 // Go back to whatever mode we had been in
@@ -133,7 +137,38 @@ export default class Decoder {
                 let code = Decoder.readCode(correctedBits, index, size);
                 index += size;
                 let str = Decoder.getCharacter(shiftTable, code);
-                if (str.startsWith('CTRL_')) {
+                if (str === 'FLG(n)') {
+                    if (endIndex - index < 3) {
+                        break;
+                    }
+                    let n: number /*int*/ = Decoder.readCode(correctedBits, index, 3);
+                    index += 3;
+                    result += StringEncoding.decode(decodedBytes.toByteArray(), encoding);
+                    decodedBytes.reset();
+                    switch (n) {
+                        case 0:
+                            result += String.fromCharCode(29); // translate FNC1 as ASCII 29
+                            break;
+                        case 7:
+                            throw new FormatException(); // FLG(7) is reserved and illegal
+                        default:
+                            // ECI is decimal integer encoded as 1-6 codes in DIGIT mode
+                            let eci: number /*int*/ = 0;
+                            if (endIndex - index < 4 * n) {
+                                break;
+                            }
+                            while (n-- > 0) {
+                                const nextDigit: number /*int*/ = Decoder.readCode(correctedBits, index, 4);
+                                index += 4;
+                                if (nextDigit < 2 || nextDigit > 11) {
+                                    throw new FormatException(); // Not a decimal digit
+                                }
+                                eci = eci * 10 + (nextDigit - 2);
+                            }
+                            encoding = CharacterSetECI.getCharacterSetECIByValue(eci);
+                    }
+                    shiftTable = latchTable;
+                } else if (str.startsWith('CTRL_')) {
                     // Table changes
                     // ISO/IEC 24778:2008 prescribes ending a shift sequence in the mode from which it was invoked.
                     // That's including when that mode is a shift.
@@ -144,12 +179,16 @@ export default class Decoder {
                         latchTable = shiftTable;
                     }
                 } else {
-                    result += str;
+                    // Though stored as a table of strings for convenience, codes actually represent 1 or 2 *bytes*.
+                    for (let i = 0; i < str.length; i++) {
+                        decodedBytes.write(str.charCodeAt(i));
+                    }
                     // Go back to whatever mode we had been in
                     shiftTable = latchTable;
                 }
             }
         }
+        result += StringEncoding.decode(decodedBytes.toByteArray(), encoding);
         return result;
     }
 
