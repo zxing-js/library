@@ -215,4 +215,51 @@ describe('DecoderTest', () => {
         assertArrayEquals(byte9, AztecDecoder.convertBoolArrayToByteArray(bool9));
         assertArrayEquals(byte16, AztecDecoder.convertBoolArrayToByteArray(bool16));
     });
+
+    it('testAztecResultECI', () => {
+        const matrix = BitMatrix.parseFromString(
+            '      X     X X X   X           X     \n' +
+            '    X X   X X   X X X X X X X   X     \n' +
+            '    X X                         X   X \n' +
+            '  X X X X X X X X X X X X X X X X X   \n' +
+            '      X                       X       \n' +
+            '      X   X X X X X X X X X   X   X   \n' +
+            '  X X X   X               X   X X X   \n' +
+            '  X   X   X   X X X X X   X   X X X   \n' +
+            '      X   X   X       X   X   X X X   \n' +
+            '  X   X   X   X   X   X   X   X   X   \n' +
+            'X   X X   X   X       X   X   X     X \n' +
+            '  X X X   X   X X X X X   X   X X     \n' +
+            '      X   X               X   X X   X \n' +
+            '      X   X X X X X X X X X   X   X X \n' +
+            '  X   X                       X       \n' +
+            'X X   X X X X X X X X X X X X X X X   \n' +
+            'X X     X   X         X X X       X X \n' +
+            '  X   X   X   X X X X X     X X   X   \n' +
+            'X     X       X X   X X X       X     \n',
+            'X ', '  ');
+        const r = new AztecDetectorResult(matrix, NO_POINTS, false, 15, 1);
+        const result = new AztecDecoder().decode(r);
+        assertEquals('Français', result.getText());
+    });
+
+    it('testHighLevelDecodeECI', () => {
+        const bits: boolean[] = [];
+        const appendBits = (value: number, size: number): void => {
+            for (let i = size - 1; i >= 0; i--) {
+                bits.push(((value >> i) & 1) === 1);
+            }
+        };
+        // CTRL_PS, FLG(2), ECI 26, CTRL_BS, and five UTF-8 bytes for "été".
+        appendBits(0, 5);
+        appendBits(0, 5);
+        appendBits(2, 3);
+        appendBits(4, 4);
+        appendBits(8, 4);
+        appendBits(31, 5);
+        appendBits(5, 5);
+        [195, 169, 116, 195, 169].forEach((value) => appendBits(value, 8));
+
+        assertEquals('été', AztecDecoder.highLevelDecode(bits));
+    });
 });

@@ -132,5 +132,11 @@ describe('PDF417DecoderTestCase', () => {
   });
   // }
 
+  it('testResultECI', () => {
+    // ECI 26 followed by five UTF-8 bytes in byte compaction mode.
+    const codewords = Int32Array.from([9, 927, 26, 901, 195, 169, 116, 195, 169, 0]);
+    const result = PDF417DecodedBitStreamParser.decode(codewords, '0');
+    assertEquals('été', result.getText());
+  });
 });
 // }
