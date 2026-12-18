@@ -101,7 +101,7 @@ export default class Decoder {
         let latchTable = Table.UPPER; // table most recently latched to
         let shiftTable = Table.UPPER; // table to use for the next read
         let result: string = '';
-        let decodedBytes: ByteArrayOutputStream = new ByteArrayOutputStream();
+        const decodedBytes = new ByteArrayOutputStream();
         let encoding = CharacterSetECI.ISO8859_1;
         let index = 0;
         while (index < endIndex) {
@@ -145,27 +145,14 @@ export default class Decoder {
                     index += 3;
                     result += StringEncoding.decode(decodedBytes.toByteArray(), encoding);
                     decodedBytes.reset();
-                    switch (n) {
-                        case 0:
-                            result += String.fromCharCode(29); // translate FNC1 as ASCII 29
-                            break;
-                        case 7:
-                            throw new FormatException(); // FLG(7) is reserved and illegal
-                        default:
-                            // ECI is decimal integer encoded as 1-6 codes in DIGIT mode
-                            let eci: number /*int*/ = 0;
-                            if (endIndex - index < 4 * n) {
-                                break;
-                            }
-                            while (n-- > 0) {
-                                const nextDigit: number /*int*/ = Decoder.readCode(correctedBits, index, 4);
-                                index += 4;
-                                if (nextDigit < 2 || nextDigit > 11) {
-                                    throw new FormatException(); // Not a decimal digit
-                                }
-                                eci = eci * 10 + (nextDigit - 2);
-                            }
-                            encoding = CharacterSetECI.getCharacterSetECIByValue(eci);
+                    if (n === 0) {
+                        result += String.fromCharCode(29); // translate FNC1 as ASCII 29
+                    } else if (n === 7) {
+                        throw new FormatException(); // FLG(7) is reserved and illegal
+                    } else if (endIndex - index >= 4 * n) {
+                        const eci = Decoder.readECIDesignator(correctedBits, index, n);
+                        index += 4 * n;
+                        encoding = CharacterSetECI.getCharacterSetECIByValue(eci);
                     }
                     shiftTable = latchTable;
                 } else if (str.startsWith('CTRL_')) {
@@ -190,6 +177,20 @@ export default class Decoder {
         }
         result += StringEncoding.decode(decodedBytes.toByteArray(), encoding);
         return result;
+    }
+
+    private static readECIDesignator(correctedBits: boolean[], startIndex: number, digitCount: number): number {
+        let eci = 0;
+        let index = startIndex;
+        for (let i = 0; i < digitCount; i++) {
+            const nextDigit = Decoder.readCode(correctedBits, index, 4);
+            index += 4;
+            if (nextDigit < 2 || nextDigit > 11) {
+                throw new FormatException(); // Not a decimal digit
+            }
+            eci = eci * 10 + (nextDigit - 2);
+        }
+        return eci;
     }
 
     /**

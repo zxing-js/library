@@ -21,17 +21,17 @@ import StringEncoding from '../util/StringEncoding';
  * Converts a sequence of bytes and ECIs into a string.
  */
 export default class ECIStringBuilder {
-  private result: string = '';
-  private currentBytes: ByteArrayOutputStream = new ByteArrayOutputStream();
-  private encoding: CharacterSetECI = CharacterSetECI.ISO8859_1;
+  private result = '';
+  private readonly currentBytes = new ByteArrayOutputStream();
+  private encoding = CharacterSetECI.ISO8859_1;
 
   public append(value: string | number): void {
     if (typeof value === 'number') {
       this.currentBytes.write(value & 0xff);
-    } else {
-      for (let i = 0; i < value.length; i++) {
-        this.currentBytes.write(value.charCodeAt(i) & 0xff);
-      }
+      return;
+    }
+    for (let i = 0; i < value.length; i++) {
+      this.currentBytes.write(value.charCodeAt(i) & 0xff);
     }
   }
 
@@ -39,7 +39,7 @@ export default class ECIStringBuilder {
     this.currentBytes.writeBytesOffset(bytes, 0, bytes.length);
   }
 
-  public appendECI(value: number /*int*/): void {
+  public appendECI(value: number): void {
     this.encodeCurrentBytesIfAny();
     this.encoding = CharacterSetECI.getCharacterSetECIByValue(value);
   }
@@ -60,16 +60,15 @@ export default class ECIStringBuilder {
   }
 
   private encodeCurrentBytesIfAny(): void {
-    if (this.currentBytes.size() > 0) {
-      const bytes = this.currentBytes.toByteArray();
-      if (this.encoding.equals(CharacterSetECI.ISO8859_1)) {
-        for (let i = 0; i < bytes.length; i++) {
-          this.result += String.fromCharCode(bytes[i]);
-        }
-      } else {
-        this.result += StringEncoding.decode(bytes, this.encoding);
-      }
-      this.currentBytes.reset();
+    if (this.currentBytes.size() === 0) {
+      return;
     }
+    const bytes = this.currentBytes.toByteArray();
+    if (this.encoding.equals(CharacterSetECI.ISO8859_1)) {
+      this.result += String.fromCharCode(...bytes);
+    } else {
+      this.result += StringEncoding.decode(bytes, this.encoding);
+    }
+    this.currentBytes.reset();
   }
 }

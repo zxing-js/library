@@ -173,7 +173,7 @@ export default /*final*/ class DecodedBitStreamParser {
    * @throws FormatException
    */
   static decode(codewords: Int32Array, ecLevel: string): DecoderResult {
-    let result: ECIStringBuilder = new ECIStringBuilder();
+    const result = new ECIStringBuilder();
     // Get compaction mode
     let codeIndex: int = 1;
     let code: int = codewords[codeIndex++];
@@ -246,6 +246,51 @@ export default /*final*/ class DecodedBitStreamParser {
    * @throws FormatException
    */
   // @SuppressWarnings("deprecation")
+  private static readMacroTextField(codewords: Int32Array, codeIndex: int): { nextIndex: int; value: string } {
+    const field = new ECIStringBuilder();
+    const nextIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex, field);
+    return { nextIndex, value: field.toString() };
+  }
+
+  private static readMacroNumericField(codewords: Int32Array, codeIndex: int): { nextIndex: int; value: string } {
+    const field = new ECIStringBuilder();
+    const nextIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex, field);
+    return { nextIndex, value: field.toString() };
+  }
+
+  private static decodeMacroOptionalField(
+    codewords: Int32Array,
+    codeIndex: int,
+    resultMetadata: PDF417ResultMetadata,
+  ): int {
+    const fieldId = codewords[codeIndex];
+    const valueStart = codeIndex + 1;
+    const textSetters: Record<number, (value: string) => void> = {
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_NAME]: (v) => resultMetadata.setFileName(v),
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SENDER]: (v) => resultMetadata.setSender(v),
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_ADDRESSEE]: (v) => resultMetadata.setAddressee(v),
+    };
+    const textSetter = textSetters[fieldId];
+    if (textSetter) {
+      const parsed = DecodedBitStreamParser.readMacroTextField(codewords, valueStart);
+      textSetter(parsed.value);
+      return parsed.nextIndex;
+    }
+    const numericSetters: Record<number, (value: string) => void> = {
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SEGMENT_COUNT]: (v) => resultMetadata.setSegmentCount(Integer.parseInt(v)),
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_TIME_STAMP]: (v) => resultMetadata.setTimestamp(Long.parseLong(v)),
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_CHECKSUM]: (v) => resultMetadata.setChecksum(Integer.parseInt(v)),
+      [DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_SIZE]: (v) => resultMetadata.setFileSize(Long.parseLong(v)),
+    };
+    const numericSetter = numericSetters[fieldId];
+    if (numericSetter) {
+      const parsed = DecodedBitStreamParser.readMacroNumericField(codewords, valueStart);
+      numericSetter(parsed.value);
+      return parsed.nextIndex;
+    }
+    throw FormatException.getFormatInstance();
+  }
+
   static decodeMacroBlock(codewords: Int32Array, codeIndex: int, resultMetadata: PDF417ResultMetadata): int {
     if (codeIndex + DecodedBitStreamParser.NUMBER_OF_SEQUENCE_CODEWORDS > codewords[0]) {
       // we must have at least two bytes left for the segment index
@@ -258,9 +303,9 @@ export default /*final*/ class DecodedBitStreamParser {
     resultMetadata.setSegmentIndex(Integer.parseInt(DecodedBitStreamParser.decodeBase900toBase10(segmentIndexArray,
       DecodedBitStreamParser.NUMBER_OF_SEQUENCE_CODEWORDS)));
 
-    let fileId: ECIStringBuilder = new ECIStringBuilder();
-    codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex, fileId);
-    resultMetadata.setFileId(fileId.toString());
+    const fileIdField = DecodedBitStreamParser.readMacroTextField(codewords, codeIndex);
+    codeIndex = fileIdField.nextIndex;
+    resultMetadata.setFileId(fileIdField.value);
 
     let optionalFieldsStart: int = -1;
     if (codewords[codeIndex] === DecodedBitStreamParser.BEGIN_MACRO_PDF417_OPTIONAL_FIELD) {
@@ -270,46 +315,7 @@ export default /*final*/ class DecodedBitStreamParser {
     while (codeIndex < codewords[0]) {
       switch (codewords[codeIndex]) {
         case DecodedBitStreamParser.BEGIN_MACRO_PDF417_OPTIONAL_FIELD:
-          codeIndex++;
-          switch (codewords[codeIndex]) {
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_NAME:
-              let fileName: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, fileName);
-              resultMetadata.setFileName(fileName.toString());
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SENDER:
-              let sender: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, sender);
-              resultMetadata.setSender(sender.toString());
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_ADDRESSEE:
-              let addressee: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.textCompaction(codewords, codeIndex + 1, addressee);
-              resultMetadata.setAddressee(addressee.toString());
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_SEGMENT_COUNT:
-              let segmentCount: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, segmentCount);
-              resultMetadata.setSegmentCount(Integer.parseInt(segmentCount.toString()));
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_TIME_STAMP:
-              let timestamp: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, timestamp);
-              resultMetadata.setTimestamp(Long.parseLong(timestamp.toString()));
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_CHECKSUM:
-              let checksum: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, checksum);
-              resultMetadata.setChecksum(Integer.parseInt(checksum.toString()));
-              break;
-            case DecodedBitStreamParser.MACRO_PDF417_OPTIONAL_FIELD_FILE_SIZE:
-              let fileSize: ECIStringBuilder = new ECIStringBuilder();
-              codeIndex = DecodedBitStreamParser.numericCompaction(codewords, codeIndex + 1, fileSize);
-              resultMetadata.setFileSize(Long.parseLong(fileSize.toString()));
-              break;
-            default:
-              throw FormatException.getFormatInstance();
-          }
+          codeIndex = DecodedBitStreamParser.decodeMacroOptionalField(codewords, codeIndex + 1, resultMetadata);
           break;
         case DecodedBitStreamParser.MACRO_PDF417_TERMINATOR:
           codeIndex++;
