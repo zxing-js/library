@@ -29,8 +29,15 @@ export class BrowserCodeReader {
   /**
    * If mediaDevices under navigator is supported.
    */
-  public get isMediaDevicesSuported() {
+  public get isMediaDevicesSupported() {
     return this.hasNavigator && !!navigator.mediaDevices;
+  }
+
+  /**
+   * @deprecated Use isMediaDevicesSupported instead.
+   */
+  public get isMediaDevicesSuported() {
+    return this.isMediaDevicesSupported;
   }
 
   /**
@@ -38,7 +45,7 @@ export class BrowserCodeReader {
    */
   public get canEnumerateDevices() {
     return !!(
-      this.isMediaDevicesSuported && navigator.mediaDevices.enumerateDevices
+      this.isMediaDevicesSupported && navigator.mediaDevices.enumerateDevices
     );
   }
 
