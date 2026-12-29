@@ -29,23 +29,20 @@ export default class StringEncoding {
       return this.customDecoder(bytes, encodingName);
     }
 
-    // Increases browser support.
-    if (typeof TextDecoder === 'undefined' || this.shouldDecodeOnFallback(encodingName)) {
+    // TextDecoder treats ISO-8859-1 as Windows-1252, remapping bytes 0x80–0x9F.
+    if (/^(?:iso-?8859[-_]?1|latin1)$/i.test(encodingName)) {
+      let result = '';
+      for (let i = 0; i < bytes.length; i++) {
+        result += String.fromCharCode(bytes[i]);
+      }
+      return result;
+    }
+
+    if (typeof TextDecoder === 'undefined') {
       return this.decodeFallback(bytes, encodingName);
     }
 
     return new TextDecoder(encodingName).decode(bytes);
-  }
-
-  /**
-   * Checks if the decoding method should use the fallback for decoding.
-   * Node.js 18+ supports ISO-8859-1 natively via TextDecoder, so no fallback
-   * is needed for supported Node versions.
-   *
-   * @param encodingName
-   */
-  private static shouldDecodeOnFallback(encodingName: string): boolean {
-    return false;
   }
 
   /**
@@ -127,7 +124,6 @@ export default class StringEncoding {
 
   private static isDecodeFallbackSupported(characterSet: CharacterSetECI) {
     return characterSet.equals(CharacterSetECI.UTF8) ||
-      characterSet.equals(CharacterSetECI.ISO8859_1) ||
       characterSet.equals(CharacterSetECI.ASCII);
   }
 
