@@ -22,23 +22,30 @@ export class BrowserCodeReader {
   /**
    * If navigator is present.
    */
-  public get hasNavigator() {
+  public get hasNavigator(): boolean {
     return typeof navigator !== 'undefined';
   }
 
   /**
    * If mediaDevices under navigator is supported.
    */
-  public get isMediaDevicesSuported() {
+  public get isMediaDevicesSupported(): boolean {
     return this.hasNavigator && !!navigator.mediaDevices;
+  }
+
+  /**
+   * @deprecated Use isMediaDevicesSupported instead.
+   */
+  public get isMediaDevicesSuported(): boolean {
+    return this.isMediaDevicesSupported;
   }
 
   /**
    * If enumerateDevices under navigator is supported.
    */
-  public get canEnumerateDevices() {
+  public get canEnumerateDevices(): boolean {
     return !!(
-      this.isMediaDevicesSuported && navigator.mediaDevices.enumerateDevices
+      this.isMediaDevicesSupported && navigator.mediaDevices.enumerateDevices
     );
   }
 
